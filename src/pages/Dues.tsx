@@ -58,6 +58,8 @@ export type Member = {
   /** YYYY-MM-DD — first month they're charged dues for. Installment years run in 12-month cycles from here. */
   since: string;
   feePlan: FeePlan;
+  /** YYYY-MM-DD — last day of membership. Months starting after it aren't charged. */
+  until?: string;
   /** Every payment received. The balance is computed from these, so log every payment here. */
   payments: Payment[];
   adjustments?: Adjustment[];
@@ -71,6 +73,7 @@ export type Member = {
 // on the 'yearly' plan, or $2 a month on 'installments'), plus any `adjustments`,
 // minus every entry in `payments`. To record a payment, just add
 // it to `payments`. To waive a month, add an adjustment with a negative amount.
+// When someone leaves, set `until` to their last day: no month after it is charged.
 // Add `status: 'late'` to colour a row red, or `status: 'waived'` for grey. Default is green.
 const MEMBERS: Record<string, Member> = {
   'john-28ffb5f882': {
@@ -106,6 +109,7 @@ const MEMBERS: Record<string, Member> = {
     name: 'Sarah',
     since: '2026-01-01',
     feePlan: 'installments',
+    until: '2026-11-29',
     payments: [
       { date: '2026-11-01', amount: 20.75, note: 'Cash App' },
       { date: '2026-10-01', amount: 22.75, note: 'Cash App' },
@@ -119,7 +123,10 @@ const MEMBERS: Record<string, Member> = {
       { date: '2026-02-01', amount: 0, note: 'Waived via SS Promo', status: 'waived' },
       { date: '2026-01-01', amount: 18, note: 'Cash App' }
     ],
-    adjustments: [{ date: '2026-02-01', amount: -18, note: 'February waived (SS Promo)' }],
+    adjustments: [
+      { date: '2026-02-01', amount: -18, note: 'February waived (SS Promo)' },
+      { date: '2026-11-29', amount: -0.75, note: 'Balance cleared on leaving the gym plan' },
+    ],
   },
   'michael-b999124566': {
     name: 'Michael',
@@ -145,6 +152,7 @@ const MEMBERS: Record<string, Member> = {
     name: 'Austin',
     since: '2026-01-01',
     feePlan: 'yearly',
+    until: '2026-11-29',
     payments: [
       { date: '2026-10-09', amount: 18.75, note: 'September dues (late)', status: 'late' },
       { date: '2026-09-01', amount: 0, note: 'Missed', status: 'late' },
@@ -158,6 +166,7 @@ const MEMBERS: Record<string, Member> = {
       { date: '2026-02-01', amount: 16, note: 'Apple Pay' },
       { date: '2026-01-01', amount: 16, note: 'Apple Pay' }
     ],
+    adjustments: [{ date: '2026-11-29', amount: -22.25, note: 'Balance cleared on leaving the gym plan' }],
   },
   'thomas-aab9e0b9d4': {
     name: 'Thomas',
@@ -265,18 +274,22 @@ export function computeDues(member: Member, today: Date) {
   const since = parseLocalDate(member.since);
   const firstMonth = monthIndex(since);
   const thisMonth = monthIndex(today);
+  const endedOn = member.until ? parseLocalDate(member.until) : undefined;
+  const ended = endedOn !== undefined && endedOn < today;
+  // The month their membership ended is the last one charged
+  const lastMonth = endedOn ? Math.min(thisMonth, monthIndex(endedOn)) : thisMonth;
 
   // Charges land on the 1st, and the 1st of today's month has always passed, so every
   // month from `since` through this one has been charged at that month's price.
   let dues = 0;
   let fees = 0;
-  for (let mi = firstMonth; mi <= thisMonth; mi++) {
+  for (let mi = firstMonth; mi <= lastMonth; mi++) {
     dues += rateFor(rates, mi);
     fees += annualFeeFor(member.feePlan, mi);
   }
   dues = round2(dues);
   fees = round2(fees);
-  const monthsCharged = Math.max(0, thisMonth - firstMonth + 1);
+  const monthsCharged = Math.max(0, lastMonth - firstMonth + 1);
 
   const adjustments = round2(
     (member.adjustments ?? [])
@@ -305,6 +318,9 @@ export function computeDues(member: Member, today: Date) {
   return {
     owed,
     since,
+    feePlan: member.feePlan,
+    /** Set once the membership has ended: nothing more is charged. */
+    endedOn: ended ? endedOn : undefined,
     monthsCharged,
     dues,
     fees,
@@ -316,7 +332,7 @@ export function computeDues(member: Member, today: Date) {
     nextChargeDate,
     nextChargeAmount: round2(chargeFor(nextMonth) - leftoverCredit),
     paidThrough,
-    annualFee: annualFeeStatus(member.feePlan, firstMonth, thisMonth),
+    annualFee: ended ? undefined : annualFeeStatus(member.feePlan, firstMonth, thisMonth),
   };
 }
 
@@ -335,7 +351,7 @@ function Breakdown({ d }: { d: ReturnType<typeof computeDues> }) {
       )}
       {d.fees > 0 &&
         row(
-          d.annualFee?.plan === 'installments' ? 'Annual fee installments' : 'Annual fees',
+          d.feePlan === 'installments' ? 'Annual fee installments' : 'Annual fees',
           `+${currency.format(d.fees)}`,
         )}
       {d.adjustments !== 0 &&
@@ -442,7 +458,9 @@ export default function Dues() {
         <div className="max-w-2xl mx-auto px-4">
           <h1 className="text-5xl font-bold mb-4">Hello, {member.name}</h1>
           <p className="text-xl text-white/90 leading-relaxed">
-            {owesMoney ? 'Here’s your current gym dues balance.' : 'Your gym dues are settled.'}
+            {d.endedOn
+              ? `Your gym membership ended on ${longDate.format(d.endedOn)}.`
+              : owesMoney ? 'Here’s your current gym dues balance.' : 'Your gym dues are settled.'}
           </p>
         </div>
       </section>
@@ -484,8 +502,14 @@ export default function Dues() {
             )}
 
             <p className="text-slate-500 text-sm mt-6">
-              Next {currency.format(d.nextChargeAmount)} due {longDate.format(d.nextChargeDate)}
-              {d.leftoverCredit > 0 && ` (${currency.format(d.leftoverCredit)} credit applied)`}
+              {d.endedOn ? (
+                'No further dues.'
+              ) : (
+                <>
+                  Next {currency.format(d.nextChargeAmount)} due {longDate.format(d.nextChargeDate)}
+                  {d.leftoverCredit > 0 && ` (${currency.format(d.leftoverCredit)} credit applied)`}
+                </>
+              )}
             </p>
 
             <Breakdown d={d} />
@@ -494,36 +518,38 @@ export default function Dues() {
 
         <AnnualFeeCard fee={d.annualFee} />
 
-        {/* Pay */}
-        <div className="bg-white rounded-2xl p-8 shadow-lg border border-slate-100 text-center">
-          <h2 className="text-2xl font-bold text-slate-900 mb-2">
-            {owesMoney ? 'Pay with Cash App' : 'Want to pay ahead?'}
-          </h2>
-          <p className="text-slate-600 mb-8">
-            Tap the button on your phone, or scan the code from another device.
-          </p>
-
-          <a
-            href={owesMoney ? payUrl : `https://cash.app/$${CASHTAG}`}
-            target="_blank"
-            rel="noopener noreferrer"
-            className="inline-block px-8 py-4 bg-gradient-to-r from-teal-500 to-cyan-500 text-white rounded-full font-semibold hover:shadow-lg hover:shadow-teal-500/30 transition-all duration-300 transform hover:-translate-y-0.5"
-          >
-            {owesMoney ? `Pay ${amount} on Cash App` : 'Open Cash App'}
-          </a>
-
-          <div className="mt-10">
-            <img
-              src={cashAppQr}
-              alt={`Cash App QR code for $${CASHTAG}`}
-              className="w-56 h-56 mx-auto rounded-2xl overflow-hidden shadow-md"
-            />
-            <p className="flex items-center justify-center gap-2 text-slate-500 text-sm mt-4">
-              <QrCode className="w-4 h-4" />
-              <span>${CASHTAG}</span>
+        {/* Pay — nothing to pay ahead for once a membership has ended */}
+        {(owesMoney || !d.endedOn) && (
+          <div className="bg-white rounded-2xl p-8 shadow-lg border border-slate-100 text-center">
+            <h2 className="text-2xl font-bold text-slate-900 mb-2">
+              {owesMoney ? 'Pay with Cash App' : 'Want to pay ahead?'}
+            </h2>
+            <p className="text-slate-600 mb-8">
+              Tap the button on your phone, or scan the code from another device.
             </p>
+
+            <a
+              href={owesMoney ? payUrl : `https://cash.app/$${CASHTAG}`}
+              target="_blank"
+              rel="noopener noreferrer"
+              className="inline-block px-8 py-4 bg-gradient-to-r from-teal-500 to-cyan-500 text-white rounded-full font-semibold hover:shadow-lg hover:shadow-teal-500/30 transition-all duration-300 transform hover:-translate-y-0.5"
+            >
+              {owesMoney ? `Pay ${amount} on Cash App` : 'Open Cash App'}
+            </a>
+
+            <div className="mt-10">
+              <img
+                src={cashAppQr}
+                alt={`Cash App QR code for $${CASHTAG}`}
+                className="w-56 h-56 mx-auto rounded-2xl overflow-hidden shadow-md"
+              />
+              <p className="flex items-center justify-center gap-2 text-slate-500 text-sm mt-4">
+                <QrCode className="w-4 h-4" />
+                <span>${CASHTAG}</span>
+              </p>
+            </div>
           </div>
-        </div>
+        )}
 
         {/* Payment history */}
         <div className="bg-white rounded-2xl p-8 shadow-lg border border-slate-100">
