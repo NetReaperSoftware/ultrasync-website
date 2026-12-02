@@ -112,6 +112,7 @@ const MEMBERS: Record<string, Member> = {
     feePlan: 'installments',
     until: '2026-11-29',
     payments: [
+      { date: '2026-12-02', amount: 0.75, note: 'Cash App' },
       { date: '2026-11-01', amount: 20.75, note: 'Cash App' },
       { date: '2026-10-01', amount: 22.75, note: 'Cash App' },
       { date: '2026-09-01', amount: 18.75, note: 'Cash App' },
@@ -124,10 +125,7 @@ const MEMBERS: Record<string, Member> = {
       { date: '2026-02-01', amount: 0, note: 'Waived via SS Promo', status: 'waived' },
       { date: '2026-01-01', amount: 18, note: 'Cash App' }
     ],
-    adjustments: [
-      { date: '2026-02-01', amount: -18, note: 'February waived (SS Promo)' },
-      { date: '2026-11-29', amount: -0.75, note: 'Balance cleared on leaving the gym plan' },
-    ],
+    adjustments: [{ date: '2026-02-01', amount: -18, note: 'February waived (SS Promo)' }],
   },
   'michael-b999124566': {
     name: 'Michael',
@@ -167,7 +165,6 @@ const MEMBERS: Record<string, Member> = {
       { date: '2026-02-01', amount: 16, note: 'Apple Pay' },
       { date: '2026-01-01', amount: 16, note: 'Apple Pay' }
     ],
-    adjustments: [{ date: '2026-11-29', amount: -22.25, note: 'Balance cleared on leaving the gym plan' }],
   },
   'thomas-aab9e0b9d4': {
     name: 'Thomas',
