@@ -90,6 +90,7 @@ const MEMBERS: Record<string, Member> = {
     since: '2026-01-01',
     feePlan: 'yearly',
     payments: [
+      { date: '2026-12-02', amount: 20, note: 'Cash App' },
       { date: '2026-11-03', amount: 2, note: 'Cash App' },
       { date: '2026-11-01', amount: 18, note: 'Cash App' },
       { date: '2026-10-01', amount: 14.5, note: 'Cash App' },
